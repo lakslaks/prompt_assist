@@ -1,0 +1,205 @@
+<!-- Create / edit class form — loaded into #detail-pane via HTMX -->
+<div class="panel-header">
+  <span>{{ 'edit' if class_name else 'new class' }}</span>
+  <button class="btn btn-ghost btn-sm"
+          hx-get="{{ '/ui/classes/' + class_name if class_name else '/ui/classes' }}"
+          hx-target="{{ '#detail-pane' if class_name else 'body' }}"
+          hx-swap="{{ 'innerHTML' if class_name else 'outerHTML' }}">
+    cancel
+  </button>
+</div>
+
+<div class="panel-body">
+  <form hx-post="{{ '/ui/classes/' + class_name + '/save' if class_name else '/ui/classes/save' }}"
+        hx-target="#detail-pane"
+        hx-swap="innerHTML">
+
+    <!-- Name -->
+    {% if not class_name %}
+    <div class="form-group">
+      <label class="form-label" for="f-name">class name</label>
+      <input id="f-name" name="name" type="text" class="form-input"
+             placeholder="e.g. tone-adjuster"
+             pattern="[a-z0-9][a-z0-9\-]*"
+             title="Lowercase letters, numbers and hyphens only"
+             required>
+      <div class="text-sm text-muted mt-1">Becomes the folder name. Lowercase, hyphens only.</div>
+    </div>
+    {% else %}
+    <input type="hidden" name="name" value="{{ class_name }}">
+    {% endif %}
+
+    <!-- Description -->
+    <div class="form-group">
+      <label class="form-label" for="f-desc">description</label>
+      <input id="f-desc" name="description" type="text" class="form-input"
+             value="{{ meta.description if meta else '' }}"
+             placeholder="What this class does">
+    </div>
+
+    <!-- Tags -->
+    <div class="form-group">
+      <label class="form-label" for="f-tags">tags</label>
+      <input id="f-tags" name="tags" type="text" class="form-input"
+             value="{{ (meta.tags | join(', ')) if meta and meta.tags else '' }}"
+             placeholder="writing, tone, summarisation">
+      <div class="text-sm text-muted mt-1">Comma-separated.</div>
+    </div>
+
+    <!-- Variables -->
+    <div class="form-group">
+      <div class="flex justify-between items-center" style="margin-bottom: 0.6rem;">
+        <label class="form-label" style="margin:0;">variables</label>
+        <button type="button" class="btn btn-ghost btn-sm" id="add-var-btn">+ add variable</button>
+      </div>
+      <div class="var-list" id="var-list">
+        {% if meta and meta.variables %}
+          {% for var in meta.variables %}
+          <div class="var-row" id="var-{{ loop.index }}">
+            <input name="var_name" type="text" class="form-input"
+                   value="{{ var.name }}" placeholder="name" required>
+            <select name="var_type" class="form-select">
+              {% for t in ['string', 'text', 'number', 'boolean', 'list'] %}
+              <option value="{{ t }}" {{ 'selected' if var.type == t else '' }}>{{ t }}</option>
+              {% endfor %}
+            </select>
+            <label class="var-row__required">
+              <input type="checkbox" name="var_required"
+                     {{ 'checked' if var.required else '' }}>
+              required
+            </label>
+            <button type="button" class="btn-icon" onclick="this.closest('.var-row').remove()">×</button>
+          </div>
+          {% endfor %}
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- Template editor -->
+    <div class="form-group">
+      <div class="flex justify-between items-center" style="margin-bottom: 0.6rem;">
+        <label class="form-label" style="margin:0;">templates</label>
+        <button type="button" class="btn btn-ghost btn-sm" id="add-tmpl-btn">+ add template</button>
+      </div>
+
+      <div class="tab-group" id="tmpl-tabs">
+        <div class="tab-bar" id="tmpl-tab-bar">
+          {% if templates %}
+            {% for name, content in templates.items() %}
+            <button type="button" class="tab" data-tab="tmpl-{{ name }}">{{ name }}</button>
+            {% endfor %}
+          {% endif %}
+        </div>
+
+        <div id="tmpl-panels">
+          {% if templates %}
+            {% for name, content in templates.items() %}
+            <div class="tab-panel" data-tab="tmpl-{{ name }}">
+              <div class="form-group">
+                <label class="form-label">template name</label>
+                <input name="tmpl_name" type="text" class="form-input"
+                       value="{{ name }}" placeholder="e.g. formal" required>
+              </div>
+              <div class="form-group">
+                <label class="form-label">content — use {{ '{{variable}}' }} for slots</label>
+                <div class="template-editor-wrap">
+                  <textarea name="tmpl_content" class="form-textarea template-editor"
+                            data-preview="edit-preview-{{ name }}"
+                            style="min-height: 160px;"
+                            placeholder="Write your prompt template here. Use {{variable_name}} for dynamic slots.">{{ content }}</textarea>
+                </div>
+              </div>
+              <div class="form-group">
+                <div class="form-label">live preview</div>
+                <div class="preview-pane" id="edit-preview-{{ name }}"></div>
+              </div>
+            </div>
+            {% endfor %}
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <div class="flex flex-gap" style="margin-top: 1.5rem;">
+      <button type="submit" class="btn btn-primary">Save class</button>
+    </div>
+
+  </form>
+</div>
+
+<script>
+// Variable row builder
+let varCount = {{ (meta.variables | length) if meta and meta.variables else 0 }};
+
+document.getElementById("add-var-btn").addEventListener("click", () => {
+  varCount++;
+  const row = document.createElement("div");
+  row.className = "var-row";
+  row.id = `var-${varCount}`;
+  row.innerHTML = `
+    <input name="var_name" type="text" class="form-input" placeholder="name" required>
+    <select name="var_type" class="form-select">
+      <option value="string">string</option>
+      <option value="text">text</option>
+      <option value="number">number</option>
+      <option value="boolean">boolean</option>
+      <option value="list">list</option>
+    </select>
+    <label class="var-row__required">
+      <input type="checkbox" name="var_required" checked> required
+    </label>
+    <button type="button" class="btn-icon" onclick="this.closest('.var-row').remove()">×</button>
+  `;
+  document.getElementById("var-list").appendChild(row);
+});
+
+// Template tab builder
+let tmplCount = {{ templates | length if templates else 0 }};
+
+document.getElementById("add-tmpl-btn").addEventListener("click", () => {
+  tmplCount++;
+  const id = `tmpl-new-${tmplCount}`;
+
+  const tab = document.createElement("button");
+  tab.type = "button";
+  tab.className = "tab";
+  tab.dataset.tab = id;
+  tab.textContent = `template ${tmplCount}`;
+  document.getElementById("tmpl-tab-bar").appendChild(tab);
+
+  const panel = document.createElement("div");
+  panel.className = "tab-panel";
+  panel.dataset.tab = id;
+  panel.innerHTML = `
+    <div class="form-group">
+      <label class="form-label">template name</label>
+      <input name="tmpl_name" type="text" class="form-input" placeholder="e.g. formal" required>
+    </div>
+    <div class="form-group">
+      <label class="form-label">content — use {{variable}} for slots</label>
+      <div class="template-editor-wrap">
+        <textarea name="tmpl_content" class="form-textarea template-editor"
+                  data-preview="edit-preview-new-${tmplCount}"
+                  style="min-height: 160px;"
+                  placeholder="Write your prompt template here."></textarea>
+      </div>
+    </div>
+    <div class="form-group">
+      <div class="form-label">live preview</div>
+      <div class="preview-pane" id="edit-preview-new-${tmplCount}"></div>
+    </div>
+  `;
+  document.getElementById("tmpl-panels").appendChild(panel);
+
+  // Re-init tabs and highlighter for new elements
+  if (window.bootstrap) window.bootstrap(document.getElementById("tmpl-tabs"));
+
+  // Activate the new tab
+  document.querySelectorAll("#tmpl-tab-bar .tab").forEach(t =>
+    t.classList.toggle("tab--active", t === tab)
+  );
+  document.querySelectorAll("#tmpl-panels .tab-panel").forEach(p =>
+    p.classList.toggle("tab-panel--active", p === panel)
+  );
+});
+</script>

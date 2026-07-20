@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% set active = "classes" %}
+
+{% block title %}Library — Prompt Engine{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <div class="page-title">Prompt library</div>
+    <div class="page-subtitle">{{ classes | length }} class{{ 'es' if classes | length != 1 else '' }}</div>
+  </div>
+  <button class="btn btn-primary btn-sm"
+          hx-get="/ui/classes/new"
+          hx-target="#detail-pane"
+          hx-swap="innerHTML">
+    + new class
+  </button>
+</div>
+
+<div class="split">
+
+  <!-- Left: class list -->
+  <div class="panel">
+    <div class="panel-header">
+      <span>classes</span>
+    </div>
+    <ul class="class-list" id="class-list">
+      {% if classes %}
+        {% for name, cls in classes.items() %}
+        <li class="class-item"
+            hx-get="/ui/classes/{{ name }}"
+            hx-target="#detail-pane"
+            hx-swap="innerHTML"
+            hx-on:click="document.querySelectorAll('.class-item').forEach(el => el.classList.remove('class-item--active')); this.classList.add('class-item--active')">
+          <span class="class-item__name">{{ name }}</span>
+          <span class="class-item__count">{{ cls.templates | length }} template{{ 's' if cls.templates | length != 1 else '' }}</span>
+        </li>
+        {% endfor %}
+      {% else %}
+        <li style="padding: 1.5rem 1rem; color: var(--text-muted); font-size: 0.8rem;">
+          No classes yet.
+        </li>
+      {% endif %}
+    </ul>
+  </div>
+
+  <!-- Right: detail pane -->
+  <div class="panel" id="detail-pane">
+    <div class="detail-empty">
+      Select a class to view it<br>
+      <span class="detail-empty__hint">or create a new one →</span>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

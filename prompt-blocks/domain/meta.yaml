@@ -1,0 +1,8 @@
+name: domain
+description: Captures domain knowledge
+tags:
+  - writing
+variables:
+  - name: content
+    type: text
+    required: true

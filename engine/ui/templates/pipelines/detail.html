@@ -1,0 +1,203 @@
+<!-- Pipeline detail — loaded into #pipeline-detail via HTMX -->
+<div class="panel-header">
+  <span class="text-accent">{{ pipeline.name }}</span>
+  <div class="flex flex-gap items-center">
+    <button class="btn btn-ghost btn-sm"
+            hx-get="/ui/pipelines/{{ pipeline.name }}/edit?project_root={{ project_root | urlencode }}"
+            hx-target="#pipeline-detail"
+            hx-swap="innerHTML">
+      edit
+    </button>
+    <button class="btn btn-danger btn-sm"
+            hx-delete="/ui/pipelines/{{ pipeline.name }}?project_root={{ project_root | urlencode }}"
+            hx-target="#pipeline-list"
+            hx-swap="outerHTML"
+            hx-confirm="Delete '{{ pipeline.name }}'?"
+            hx-on::after-request="document.getElementById('pipeline-detail').innerHTML = '<div class=\'detail-empty\'>Select a pipeline.</div>'">
+      delete
+    </button>
+  </div>
+</div>
+
+<div class="panel-body">
+
+  {% if pipeline.description %}
+  <p class="text-muted text-sm" style="margin-bottom: 1.25rem;">{{ pipeline.description }}</p>
+  {% endif %}
+
+  <div class="form-label" style="margin-bottom: 0.75rem;">
+    steps
+    <span class="text-muted" style="margin-left: 0.5rem; text-transform: none; font-size: 0.7rem;">
+      entry → <code style="color: var(--accent);">{{ pipeline.entry }}</code>
+    </span>
+  </div>
+
+  <div class="pipeline-flow">
+    {% for step in pipeline.steps %}
+
+    <div class="flow-node flow-node--{{ step.type.value }}">
+      <div class="flow-node__header">
+        <span class="flow-node__type">{{ step.type.value }}</span>
+        <span class="flow-node__id text-muted">{{ step.id }}</span>
+      </div>
+
+      {% if step.type.value == 'prompt' %}
+        <div class="flow-node__body">
+          <code class="text-accent">{{ step.class_name }}</code>
+          {% if step.template %}
+          <span class="text-muted"> / {{ step.template }}</span>
+          {% endif %}
+        </div>
+        {% if step.next_step %}
+        <div class="flow-connector">↓ <code>{{ step.next_step }}</code></div>
+        {% endif %}
+
+      {% elif step.type.value == 'condition' %}
+        <div class="flow-node__body">
+          {% if step.condition %}
+          <code style="color: var(--text);">{{ step.condition.context_key }}</code>
+          <span class="tag" style="margin: 0 0.4rem;">{{ step.condition.operator.value }}</span>
+          <code style="color: var(--text);">{{ step.condition.value }}</code>
+          {% endif %}
+        </div>
+        <div class="flow-branches">
+          <span class="flow-branch flow-branch--true">
+            ✓ true → <code>{{ step.on_true or '—' }}</code>
+          </span>
+          <span class="flow-branch flow-branch--false">
+            ✗ false → <code>{{ step.on_false or '—' }}</code>
+          </span>
+        </div>
+
+      {% elif step.type.value == 'fork' %}
+        <div class="flow-node__body">
+          {% for target in step.fork_targets %}
+          <span class="flow-fork-target">⇒ <code>{{ target }}</code></span>
+          {% endfor %}
+        </div>
+        {% if step.next_step %}
+        <div class="flow-connector">↓ converges at <code>{{ step.next_step }}</code></div>
+        {% endif %}
+      {% endif %}
+
+    </div>
+
+    {% endfor %}
+  </div>
+
+  <!-- Compose preview -->
+  <div style="margin-top: 1.5rem; border-top: 1px solid var(--border); padding-top: 1rem;">
+    <div class="form-label" style="margin-bottom: 0.75rem;">compose preview</div>
+    <div class="form-group">
+      <label class="form-label">context — YAML, JSON, or plaintext</label>
+      <textarea id="compose-ctx-{{ pipeline.name }}"
+                class="form-textarea"
+                style="min-height: 80px; font-size: 0.78rem;"
+                placeholder="audience: executives&#10;content: Your text here&#10;tone: formal"></textarea>
+    </div>
+    <div class="flex flex-gap items-center" style="margin-bottom: 0.75rem;">
+      <button class="btn btn-ghost btn-sm"
+              onclick="runCompose('{{ pipeline.name }}', '{{ project_root }}', false)">
+        ▶ compose
+      </button>
+      <button class="btn btn-ghost btn-sm"
+              onclick="runCompose('{{ pipeline.name }}', '{{ project_root }}', true)"
+              title="Requires model adapter API key">
+        ▶ run with model
+      </button>
+      <span id="compose-status-{{ pipeline.name }}" class="text-sm text-muted"></span>
+    </div>
+    <div id="compose-result-{{ pipeline.name }}"></div>
+  </div>
+
+</div>
+
+<script>
+async function runCompose(pipelineName, projectRoot, callModel) {
+  const ctxEl  = document.getElementById(`compose-ctx-${pipelineName}`);
+  const result = document.getElementById(`compose-result-${pipelineName}`);
+  const status = document.getElementById(`compose-status-${pipelineName}`);
+
+  status.textContent = "composing…";
+  result.innerHTML = "";
+
+  // Parse context via server so YAML works too
+  let context = {};
+  const raw = ctxEl.value.trim();
+  if (raw) {
+    try {
+      const pr = await fetch("/v1/execute/parse-context", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ raw }),
+      });
+      if (pr.ok) context = await pr.json();
+    } catch (_) {}
+  }
+
+  const endpoint = callModel ? "/v1/execute/run" : "/v1/execute/compose";
+  const res = await fetch(
+    `${endpoint}?project_root=${encodeURIComponent(projectRoot)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        pipeline_name: pipelineName,
+        context,
+        call_model: callModel,
+      }),
+    }
+  );
+
+  const data = await res.json();
+  status.textContent = "";
+
+  if (!res.ok) {
+    result.innerHTML = `<div class="compose-error">${escHtml(data.detail || "Failed")}</div>`;
+    return;
+  }
+
+  let html = data.steps.map((step, i) => `
+    <div class="compose-step">
+      <div class="form-label" style="margin-bottom:0.4rem;">
+        step ${i + 1} —
+        <span style="color:var(--accent)">${escHtml(step.class_name)}</span>
+        / ${escHtml(step.template)}
+      </div>
+      <div class="preview-pane" style="white-space:pre-wrap;">${escHtml(step.composed_prompt)}</div>
+    </div>
+  `).join("");
+
+  if (data.model_response) {
+    html += `
+      <div class="compose-step" style="margin-top:1rem; border-top:1px solid var(--border); padding-top:1rem;">
+        <div class="form-label" style="margin-bottom:0.4rem; color:var(--accent);">model response</div>
+        <div class="preview-pane" style="white-space:pre-wrap;">${escHtml(data.model_response)}</div>
+      </div>`;
+  }
+
+  if (data.cache_key) {
+    html += `<div class="text-sm text-muted" style="margin-top:0.5rem;">
+      cached as <code>${escHtml(data.cache_key)}</code>
+    </div>`;
+  }
+
+  result.innerHTML = html;
+}
+
+function escHtml(s) {
+  return String(s)
+    .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+</script>
+
+<style>
+.compose-step { margin-bottom: 1rem; }
+.compose-error {
+  color: var(--danger);
+  font-size: 0.8rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--danger-dim);
+  border-radius: var(--radius);
+}
+</style>

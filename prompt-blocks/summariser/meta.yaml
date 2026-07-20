@@ -1,0 +1,15 @@
+name: summariser
+description: Summarises content at different levels of detail.
+variables:
+  - name: content
+    type: text
+    description: The content to summarise
+    required: false
+  - name: max_words
+    type: number
+    description: Approximate word count for the summary
+    required: false
+    default: 100
+tags:
+  - writing
+  - summarisation

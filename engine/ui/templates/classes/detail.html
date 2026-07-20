@@ -1,0 +1,95 @@
+<!-- Class detail — loaded into #detail-pane via HTMX -->
+<div class="panel-header">
+  <span class="text-accent">{{ class_name }}</span>
+  <div class="flex flex-gap items-center">
+    <button class="btn btn-ghost btn-sm"
+            hx-get="/ui/classes/{{ class_name }}/edit"
+            hx-target="#detail-pane"
+            hx-swap="innerHTML">
+      edit
+    </button>
+    <button class="btn btn-danger btn-sm"
+            hx-delete="/ui/classes/{{ class_name }}"
+            hx-target="#class-list"
+            hx-swap="outerHTML"
+            hx-confirm="Delete '{{ class_name }}'? This cannot be undone."
+            hx-on::after-request="document.getElementById('detail-pane').innerHTML = '<div class=\'detail-empty\'>Select a class to view it.</div>'">
+      delete
+    </button>
+  </div>
+</div>
+
+<div class="panel-body">
+
+  <!-- Description -->
+  {% if cls.meta.description %}
+  <p class="text-muted text-sm" style="margin-bottom: 1rem;">{{ cls.meta.description }}</p>
+  {% endif %}
+
+  <!-- Tags -->
+  {% if cls.meta.tags %}
+  <div class="flex flex-gap" style="margin-bottom: 1.25rem; flex-wrap: wrap;">
+    {% for tag in cls.meta.tags %}
+    <span class="tag">{{ tag }}</span>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <!-- Variables -->
+  <div style="margin-bottom: 1.5rem;">
+    <div class="form-label" style="margin-bottom: 0.6rem;">Variables</div>
+    {% if cls.meta.variables %}
+      <div class="var-list">
+        {% for var in cls.meta.variables %}
+        <div class="var-row">
+          <code style="font-size: 0.8rem; color: var(--accent);">{{ '{{' }}{{ var.name }}{{ '}}' }}</code>
+          <span class="tag">{{ var.type }}</span>
+          <span class="text-sm text-muted">{{ 'required' if var.required else 'optional' }}</span>
+          <span></span>
+        </div>
+        {% if var.description %}
+        <div style="padding-left: 0.5rem; font-size: 0.72rem; color: var(--text-dim); margin-top: -0.25rem;">
+          {{ var.description }}
+        </div>
+        {% endif %}
+        {% endfor %}
+      </div>
+    {% else %}
+      <span class="text-muted text-sm">No variables declared.</span>
+    {% endif %}
+  </div>
+
+  <!-- Templates with live preview -->
+  <div class="form-label" style="margin-bottom: 0.6rem;">Templates</div>
+
+  {% if cls.templates %}
+  <div class="tab-group">
+    <div class="tab-bar">
+      {% for tmpl in cls.templates %}
+      <button class="tab" data-tab="{{ tmpl }}">{{ tmpl }}</button>
+      {% endfor %}
+    </div>
+
+    {% for tmpl in cls.templates %}
+    <div class="tab-panel" data-tab="{{ tmpl }}">
+      <div class="form-group">
+        <div class="form-label">template source</div>
+        <div class="template-editor-wrap">
+          <textarea class="form-textarea template-editor"
+                    data-preview="preview-{{ class_name }}-{{ tmpl }}"
+                    readonly
+                    style="min-height: 140px;">{{ templates[tmpl] }}</textarea>
+        </div>
+      </div>
+      <div class="form-group">
+        <div class="form-label">preview</div>
+        <div class="preview-pane" id="preview-{{ class_name }}-{{ tmpl }}"></div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+    <span class="text-muted text-sm">No templates yet.</span>
+  {% endif %}
+
+</div>

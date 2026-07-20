@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% set active = "pipelines" %}
+
+{% block title %}Pipelines — Prompt Engine{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <div class="page-title">Pipelines</div>
+    <div class="page-subtitle" id="project-subtitle">
+      {% if project_root %}
+        {{ project_root }}
+      {% else %}
+        No project open
+      {% endif %}
+    </div>
+  </div>
+  <div class="flex flex-gap items-center">
+    <button class="btn btn-ghost btn-sm"
+            onclick="document.getElementById('project-picker').classList.toggle('hidden')">
+      open project
+    </button>
+    {% if project_root %}
+    <button class="btn btn-primary btn-sm"
+            hx-get="/ui/pipelines/new?project_root={{ project_root | urlencode }}"
+            hx-target="#pipeline-detail"
+            hx-swap="innerHTML">
+      + new pipeline
+    </button>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Project root picker -->
+<div id="project-picker" class="panel {% if project_root %}hidden{% endif %}"
+     style="margin-bottom: 1.5rem; padding: 1rem;">
+  <form hx-get="/ui/pipelines/"
+        hx-target="body"
+        hx-swap="outerHTML"
+        hx-push-url="true"
+        style="display: flex; gap: 0.5rem; align-items: flex-end;">
+    <div style="flex: 1;">
+      <label class="form-label">project root path</label>
+      <input name="project_root" type="text" class="form-input"
+             value="{{ project_root or '' }}"
+             placeholder="/path/to/my-project"
+             required>
+    </div>
+    <button type="submit" class="btn btn-primary">Open</button>
+  </form>
+</div>
+
+{% if project_root %}
+<div class="split">
+
+  <!-- Left: pipeline list -->
+  <div class="panel">
+    <div class="panel-header">
+      <span>pipelines</span>
+      <span class="text-muted">{{ pipelines | length }}</span>
+    </div>
+    <ul class="class-list" id="pipeline-list">
+      {% if pipelines %}
+        {% for name, pipeline in pipelines.items() %}
+        <li class="class-item"
+            hx-get="/ui/pipelines/{{ name }}?project_root={{ project_root | urlencode }}"
+            hx-target="#pipeline-detail"
+            hx-swap="innerHTML"
+            hx-on:click="document.querySelectorAll('.class-item').forEach(el => el.classList.remove('class-item--active')); this.classList.add('class-item--active')">
+          <span class="class-item__name">{{ name }}</span>
+          <span class="class-item__count">{{ pipeline.steps | length }} step{{ 's' if pipeline.steps | length != 1 else '' }}</span>
+        </li>
+        {% endfor %}
+      {% else %}
+        <li style="padding: 1.5rem 1rem; color: var(--text-muted); font-size: 0.8rem;">
+          No pipelines yet.
+        </li>
+      {% endif %}
+    </ul>
+  </div>
+
+  <!-- Right: detail / builder -->
+  <div class="panel" id="pipeline-detail">
+    <div class="detail-empty">
+      Select a pipeline to view it<br>
+      <span class="detail-empty__hint">or create a new one →</span>
+    </div>
+  </div>
+
+</div>
+{% else %}
+<div class="detail-empty" style="margin-top: 4rem;">
+  Open a project to manage its pipelines.<br>
+  <span class="detail-empty__hint">A project is any folder with a pipelines/ subfolder.</span>
+</div>
+{% endif %}
+
+<style>
+  .hidden { display: none !important; }
+</style>
+{% endblock %}

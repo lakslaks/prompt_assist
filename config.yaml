@@ -1,0 +1,39 @@
+# Prompt Engine Configuration
+
+engine:
+  name: prompt-engine
+  version: "0.1.0"
+
+# Root directory where prompt class folders live
+# Can be absolute or relative to this config file
+prompt_blocks_root: ./prompt-blocks
+
+# Server settings
+server:
+  host: "0.0.0.0"
+  port: 8000
+  reload: true
+
+# Supported input formats for user context
+input_formats:
+  - json
+  - yaml
+  - markdown
+  - plaintext
+
+# Model adapters
+# API keys are read from environment variables — never hardcoded here.
+# adapter: which adapter to use by default (anthropic | openai)
+adapters:
+  default: anthropic
+  anthropic:
+    model: claude-sonnet-4-20250514
+    max_tokens: 2048
+  openai:
+    model: gpt-4o
+    max_tokens: 2048
+
+# Rate limiting
+rate_limit:
+  requests: 60
+  window_seconds: 60

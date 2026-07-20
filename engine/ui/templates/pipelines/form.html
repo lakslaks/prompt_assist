@@ -1,0 +1,403 @@
+<!-- Pipeline create/edit form — loaded into #pipeline-detail via HTMX -->
+<div class="panel-header">
+  <span>{{ 'edit pipeline' if pipeline else 'new pipeline' }}</span>
+  <button class="btn btn-ghost btn-sm"
+          {% if pipeline %}
+          hx-get="/ui/pipelines/{{ pipeline.name }}?project_root={{ project_root | urlencode }}"
+          {% else %}
+          hx-get="/ui/pipelines/?project_root={{ project_root | urlencode }}"
+          {% endif %}
+          hx-target="{{ '#pipeline-detail' if pipeline else 'body' }}"
+          hx-swap="{{ 'innerHTML' if pipeline else 'outerHTML' }}">
+    cancel
+  </button>
+</div>
+
+<div class="panel-body">
+  <form id="pipeline-form"
+        hx-post="/ui/pipelines/save?project_root={{ project_root | urlencode }}"
+        hx-target="#pipeline-detail"
+        hx-swap="innerHTML">
+
+    {% if not pipeline %}
+    <div class="form-group">
+      <label class="form-label" for="pf-name">pipeline name</label>
+      <input id="pf-name" name="pipeline_name" type="text" class="form-input"
+             placeholder="e.g. rewrite-and-summarise"
+             pattern="[a-z0-9][a-z0-9\-]*"
+             title="Lowercase, hyphens only"
+             required>
+    </div>
+    {% else %}
+    <input type="hidden" name="pipeline_name" value="{{ pipeline.name }}">
+    {% endif %}
+
+    <div class="form-group">
+      <label class="form-label" for="pf-desc">description</label>
+      <input id="pf-desc" name="pipeline_description" type="text" class="form-input"
+             value="{{ pipeline.description if pipeline else '' }}"
+             placeholder="What this pipeline does">
+    </div>
+
+    <div class="form-group">
+      <div class="flex justify-between items-center" style="margin-bottom: 0.75rem;">
+        <label class="form-label" style="margin: 0;">steps</label>
+        <div class="flex flex-gap">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="addStep('prompt')">+ prompt</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="addStep('condition')">+ condition</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="addStep('fork')">+ fork</button>
+        </div>
+      </div>
+
+      <div id="step-list" class="step-list">
+        {% if pipeline and pipeline.steps %}
+          {% for step in pipeline.steps %}
+          <div class="step-card step-card--{{ step.type.value }}" data-step-idx="{{ loop.index0 }}">
+
+            <div class="step-card__header">
+              <span class="step-drag-handle" title="Drag to reorder">⠿</span>
+              <span class="step-type-badge step-type-badge--{{ step.type.value }}">{{ step.type.value }}</span>
+              <input name="step_id" type="text" class="form-input step-id-input"
+                     value="{{ step.id }}" placeholder="step id" required>
+              <input name="step_type" type="hidden" value="{{ step.type.value }}">
+              <button type="button" class="btn-icon" onclick="removeStep(this)">×</button>
+            </div>
+
+            {% if step.type.value == 'prompt' %}
+            <div class="step-card__body">
+              <div class="step-fields">
+                <div class="form-group" style="margin:0;">
+                  <label class="form-label">class</label>
+                  <select name="step_class" class="form-select" onchange="updateTemplates(this)">
+                    <option value="">— select class —</option>
+                    {% for cls_name, cls in all_classes.items() %}
+                    <option value="{{ cls_name }}" {{ 'selected' if step.class_name == cls_name else '' }}>
+                      {{ cls_name }}
+                    </option>
+                    {% endfor %}
+                  </select>
+                </div>
+                <div class="form-group" style="margin:0;">
+                  <label class="form-label">template</label>
+                  <select name="step_template" class="form-select">
+                    <option value="">— select template —</option>
+                    {% if step.class_name and step.class_name in all_classes %}
+                      {% for tmpl in all_classes[step.class_name].templates %}
+                      <option value="{{ tmpl }}" {{ 'selected' if step.template == tmpl else '' }}>
+                        {{ tmpl }}
+                      </option>
+                      {% endfor %}
+                    {% endif %}
+                  </select>
+                </div>
+              </div>
+              <div class="form-group" style="margin-top: 0.5rem; margin-bottom: 0;">
+                <label class="form-label">next step</label>
+                <input name="step_next" type="text" class="form-input step-target-input"
+                       value="{{ step.next_step or '' }}" placeholder="step id or leave blank"
+                       list="step-ids-datalist">
+              </div>
+            </div>
+
+            {% elif step.type.value == 'condition' %}
+            <div class="step-card__body">
+              <div class="step-fields step-fields--3">
+                <div class="form-group" style="margin:0;">
+                  <label class="form-label">context key</label>
+                  <input name="cond_key" type="text" class="form-input"
+                         value="{{ step.condition.context_key if step.condition else '' }}"
+                         placeholder="e.g. tone">
+                </div>
+                <div class="form-group" style="margin:0;">
+                  <label class="form-label">operator</label>
+                  <select name="cond_op" class="form-select">
+                    {% for op in ['eq','neq','contains','gt','lt','exists'] %}
+                    <option value="{{ op }}"
+                      {{ 'selected' if step.condition and step.condition.operator.value == op else '' }}>
+                      {{ op }}
+                    </option>
+                    {% endfor %}
+                  </select>
+                </div>
+                <div class="form-group" style="margin:0;">
+                  <label class="form-label">value</label>
+                  <input name="cond_val" type="text" class="form-input"
+                         value="{{ step.condition.value if step.condition and step.condition.value else '' }}"
+                         placeholder="e.g. formal">
+                </div>
+              </div>
+              <div class="form-group" style="margin-top:0.5rem; margin-bottom:0;">
+                <div class="step-fields">
+                  <div>
+                    <label class="form-label">on true → step</label>
+                    <input name="cond_true" type="text" class="form-input step-target-input"
+                           value="{{ step.on_true or '' }}" placeholder="step id"
+                           list="step-ids-datalist">
+                  </div>
+                  <div>
+                    <label class="form-label">on false → step</label>
+                    <input name="cond_false" type="text" class="form-input step-target-input"
+                           value="{{ step.on_false or '' }}" placeholder="step id"
+                           list="step-ids-datalist">
+                  </div>
+                </div>
+              </div>
+              <input name="step_class" type="hidden" value="">
+              <input name="step_template" type="hidden" value="">
+              <input name="step_next" type="hidden" value="">
+              <input name="fork_targets" type="hidden" value="">
+            </div>
+
+            {% elif step.type.value == 'fork' %}
+            <div class="step-card__body">
+              <div class="form-group" style="margin:0;">
+                <label class="form-label">
+                  branch targets
+                  <span class="text-muted">(pipe-separated step ids)</span>
+                </label>
+                <input name="fork_targets" type="text" class="form-input"
+                       value="{{ step.fork_targets | join(' | ') }}"
+                       placeholder="step-a | step-b | step-c">
+              </div>
+              <div class="form-group" style="margin-top: 0.5rem; margin-bottom: 0;">
+                <label class="form-label">next step (after fork converges)</label>
+                <input name="step_next" type="text" class="form-input step-target-input"
+                       value="{{ step.next_step or '' }}" placeholder="step id or leave blank"
+                       list="step-ids-datalist">
+              </div>
+              <input name="step_class" type="hidden" value="">
+              <input name="step_template" type="hidden" value="">
+              <input name="cond_key" type="hidden" value="">
+              <input name="cond_op" type="hidden" value="eq">
+              <input name="cond_val" type="hidden" value="">
+              <input name="cond_true" type="hidden" value="">
+              <input name="cond_false" type="hidden" value="">
+            </div>
+            {% endif %}
+
+          </div>
+          {% endfor %}
+        {% else %}
+          <div class="step-list__empty" id="step-empty">
+            No steps yet. Add a prompt step to get started.
+          </div>
+        {% endif %}
+      </div>
+
+      <!-- Datalist for step-id autocomplete on branch targets -->
+      <datalist id="step-ids-datalist">
+        {% if pipeline and pipeline.steps %}
+          {% for step in pipeline.steps %}
+          <option value="{{ step.id }}">
+          {% endfor %}
+        {% endif %}
+      </datalist>
+    </div>
+
+    <div class="flex flex-gap" style="margin-top: 1.5rem;">
+      <button type="submit" class="btn btn-primary">Save pipeline</button>
+    </div>
+
+  </form>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
+
+<script>
+const CLASSES = {{ classes_json | safe }};
+let stepCount = {{ step_count }};
+
+const stepListEl = document.getElementById("step-list");
+const datalist = document.getElementById("step-ids-datalist");
+
+Sortable.create(stepListEl, {
+  handle: ".step-drag-handle",
+  animation: 150,
+  ghostClass: "step-card--dragging",
+  onEnd: () => { reindexSteps(); refreshDatalist(); },
+});
+
+function refreshDatalist() {
+  datalist.innerHTML = "";
+  stepListEl.querySelectorAll("input[name='step_id']").forEach(inp => {
+    if (inp.value.trim()) {
+      const opt = document.createElement("option");
+      opt.value = inp.value.trim();
+      datalist.appendChild(opt);
+    }
+  });
+}
+
+function reindexSteps() {
+  stepListEl.querySelectorAll(".step-card").forEach((card, i) => {
+    card.dataset.stepIdx = i;
+  });
+  autoWireNextSteps();
+}
+
+function autoWireNextSteps() {
+  const cards = [...stepListEl.querySelectorAll(".step-card")];
+  cards.forEach((card, i) => {
+    const nextInput = card.querySelector("input[name='step_next']");
+    if (!nextInput) return;
+    const nextCard = cards[i + 1];
+    const nextId = nextCard ? nextCard.querySelector("input[name='step_id']")?.value : "";
+    nextInput.value = nextId || "";
+  });
+}
+
+function addStep(type) {
+  stepCount++;
+  const stepId = `step${stepCount}`;
+  const idx = stepListEl.querySelectorAll(".step-card").length;
+
+  const card = document.createElement("div");
+  card.className = `step-card step-card--${type}`;
+  card.dataset.stepIdx = idx;
+  card.innerHTML = buildStepCardHTML(type, stepId);
+
+  document.getElementById("step-empty")?.remove();
+  stepListEl.appendChild(card);
+
+  autoWireNextSteps();
+  refreshDatalist();
+
+  // Live datalist refresh when new step-id changes
+  card.querySelector("input[name='step_id']")
+    ?.addEventListener("input", refreshDatalist);
+}
+
+function removeStep(btn) {
+  btn.closest(".step-card").remove();
+  autoWireNextSteps();
+  refreshDatalist();
+  if (!stepListEl.querySelector(".step-card")) {
+    stepListEl.innerHTML = '<div class="step-list__empty" id="step-empty">No steps yet.</div>';
+  }
+}
+
+function buildStepCardHTML(type, stepId) {
+  const classOptions = CLASSES.map(c =>
+    `<option value="${c.name}">${c.name}</option>`
+  ).join("");
+
+  const base = `
+    <div class="step-card__header">
+      <span class="step-drag-handle" title="Drag to reorder">⠿</span>
+      <span class="step-type-badge step-type-badge--${type}">${type}</span>
+      <input name="step_id" type="text" class="form-input step-id-input"
+             value="${stepId}" placeholder="step id" required>
+      <input name="step_type" type="hidden" value="${type}">
+      <button type="button" class="btn-icon" onclick="removeStep(this)">×</button>
+    </div>`;
+
+  if (type === "prompt") return base + `
+    <div class="step-card__body">
+      <div class="step-fields">
+        <div class="form-group" style="margin:0;">
+          <label class="form-label">class</label>
+          <select name="step_class" class="form-select" onchange="updateTemplates(this)">
+            <option value="">— select class —</option>
+            ${classOptions}
+          </select>
+        </div>
+        <div class="form-group" style="margin:0;">
+          <label class="form-label">template</label>
+          <select name="step_template" class="form-select">
+            <option value="">— select template —</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group" style="margin-top:0.5rem; margin-bottom:0;">
+        <label class="form-label">next step</label>
+        <input name="step_next" type="text" class="form-input" placeholder="auto-wired on save"
+               list="step-ids-datalist">
+      </div>
+    </div>`;
+
+  const opOptions = ["eq","neq","contains","gt","lt","exists"]
+    .map(op => `<option value="${op}">${op}</option>`).join("");
+
+  if (type === "condition") return base + `
+    <div class="step-card__body">
+      <div class="step-fields step-fields--3">
+        <div class="form-group" style="margin:0;">
+          <label class="form-label">context key</label>
+          <input name="cond_key" type="text" class="form-input" placeholder="e.g. tone">
+        </div>
+        <div class="form-group" style="margin:0;">
+          <label class="form-label">operator</label>
+          <select name="cond_op" class="form-select">${opOptions}</select>
+        </div>
+        <div class="form-group" style="margin:0;">
+          <label class="form-label">value</label>
+          <input name="cond_val" type="text" class="form-input" placeholder="e.g. formal">
+        </div>
+      </div>
+      <div class="form-group" style="margin-top:0.5rem; margin-bottom:0;">
+        <div class="step-fields">
+          <div>
+            <label class="form-label">on true → step</label>
+            <input name="cond_true" type="text" class="form-input"
+                   placeholder="step id" list="step-ids-datalist">
+          </div>
+          <div>
+            <label class="form-label">on false → step</label>
+            <input name="cond_false" type="text" class="form-input"
+                   placeholder="step id" list="step-ids-datalist">
+          </div>
+        </div>
+      </div>
+      <input name="step_class" type="hidden" value="">
+      <input name="step_template" type="hidden" value="">
+      <input name="step_next" type="hidden" value="">
+      <input name="fork_targets" type="hidden" value="">
+    </div>`;
+
+  if (type === "fork") return base + `
+    <div class="step-card__body">
+      <div class="form-group" style="margin:0;">
+        <label class="form-label">
+          branch targets
+          <span class="text-muted">(pipe-separated step ids)</span>
+        </label>
+        <input name="fork_targets" type="text" class="form-input"
+               placeholder="step-a | step-b | step-c">
+      </div>
+      <div class="form-group" style="margin-top:0.5rem; margin-bottom:0;">
+        <label class="form-label">next step (after fork converges)</label>
+        <input name="step_next" type="text" class="form-input"
+               placeholder="step id or leave blank" list="step-ids-datalist">
+      </div>
+      <input name="step_class" type="hidden" value="">
+      <input name="step_template" type="hidden" value="">
+      <input name="cond_key" type="hidden" value="">
+      <input name="cond_op" type="hidden" value="eq">
+      <input name="cond_val" type="hidden" value="">
+      <input name="cond_true" type="hidden" value="">
+      <input name="cond_false" type="hidden" value="">
+    </div>`;
+
+  return base;
+}
+
+function updateTemplates(selectEl) {
+  const cls = CLASSES.find(c => c.name === selectEl.value);
+  const tmplSel = selectEl.closest(".step-card__body")
+    .querySelector("select[name='step_template']");
+  tmplSel.innerHTML = '<option value="">— select template —</option>';
+  cls?.templates.forEach(t => {
+    const opt = document.createElement("option");
+    opt.value = t; opt.textContent = t;
+    tmplSel.appendChild(opt);
+  });
+}
+
+// Wire live datalist refresh on existing step-id inputs
+stepListEl.querySelectorAll("input[name='step_id']").forEach(inp => {
+  inp.addEventListener("input", refreshDatalist);
+});
+
+// Initial datalist population from existing steps
+refreshDatalist();
+</script>

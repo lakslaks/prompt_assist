@@ -1,0 +1,15 @@
+name: tone-adjuster
+description: Rewrites text in a specified tone while preserving meaning.
+variables:
+  - name: content
+    type: text
+    description: The text to rewrite
+    required: true
+  - name: audience
+    type: string
+    description: Target audience description
+    required: false
+    default: "general"
+tags:
+  - writing
+  - tone
